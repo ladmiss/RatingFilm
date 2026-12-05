@@ -19,6 +19,8 @@ TOPS = {
 
 
 def temporal_split(ratings):
+    if ratings.empty:
+        raise ValueError("Нет событий для временного разбиения")
     ordered = ratings.sort_values(["timestamp", "rating_id"], ignore_index=True)
     dates = ordered["timestamp"]
     last_train_date = dates.iloc[len(ordered) * 60 // 100 - 1]

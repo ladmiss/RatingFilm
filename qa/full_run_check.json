@@ -1,0 +1,31 @@
+{
+  "checked_at": "2026-12-05T14:12:58.255215+00:00",
+  "profile": "main",
+  "seed": 20261118,
+  "identical_csv_count": 19,
+  "comparison": "UTF-8 text with universal newline normalization; Windows CRLF and Linux LF treated equally",
+  "files": [
+    "data/movies.csv",
+    "data/private/movie_parameters.csv",
+    "data/private/user_parameters.csv",
+    "data/ratings.csv",
+    "data/users.csv",
+    "results/checks.csv",
+    "results/error_examples.csv",
+    "results/genres.csv",
+    "results/paired_intervals.csv",
+    "results/period_stability.csv",
+    "results/rankings/mean_min_20.csv",
+    "results/rankings/popularity.csv",
+    "results/rankings/raw_mean.csv",
+    "results/rankings/smoothed.csv",
+    "results/split.csv",
+    "results/test_metrics.csv",
+    "results/test_predictions.csv",
+    "results/top_overlap.csv",
+    "results/validation_metrics.csv"
+  ],
+  "command": "python run.py --profile main --output <new directory>",
+  "status": "passed",
+  "note": "Reports include TEAM.md; their text changes when team contributions are updated."
+}
