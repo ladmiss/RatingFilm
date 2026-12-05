@@ -134,8 +134,8 @@ def check_rankings(folder, movies, history, alpha):
             compare(row["smoothed_mean"], smooth, label + ", сглаженный балл")
 
 
-def verify(profile):
-    folder = ROOT / "runs" / profile
+def verify(profile, folder=None):
+    folder = Path(folder) if folder is not None else ROOT / "runs" / profile
     results = folder / "results"
     settings = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))["analysis"]
     train, validation, test = split_data(read_csv(folder / "data/ratings.csv"), read_csv(results / "split.csv"))

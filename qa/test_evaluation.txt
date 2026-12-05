@@ -1,0 +1,20 @@
+test_duplicate_pairs_are_detected (test_evaluation.EvaluationTests.test_duplicate_pairs_are_detected) ... ok
+test_empty_groups_have_no_metric (test_evaluation.EvaluationTests.test_empty_groups_have_no_metric) ... ok
+test_empty_split_is_rejected (test_evaluation.EvaluationTests.test_empty_split_is_rejected) ... ok
+test_equal_validation_errors_choose_largest_alpha (test_evaluation.EvaluationTests.test_equal_validation_errors_choose_largest_alpha) ... ok
+test_evaluation_reproducibility (test_evaluation.EvaluationTests.test_evaluation_reproducibility) ... ok
+test_generator_reproducibility (test_evaluation.EvaluationTests.test_generator_reproducibility) ... ok
+test_group_boundaries (test_evaluation.EvaluationTests.test_group_boundaries) ... ok
+test_independent_verifier_detects_changed_prediction (test_evaluation.EvaluationTests.test_independent_verifier_detects_changed_prediction) ... ok
+test_manual_smoothing_example (test_evaluation.EvaluationTests.test_manual_smoothing_example) ... ok
+test_metric_formulas (test_evaluation.EvaluationTests.test_metric_formulas) ... ok
+test_new_movie_uses_global_mean (test_evaluation.EvaluationTests.test_new_movie_uses_global_mean) ... ok
+test_overlapping_history_is_rejected (test_evaluation.EvaluationTests.test_overlapping_history_is_rejected) ... ok
+test_split_keeps_tied_timestamps_in_earlier_part (test_evaluation.EvaluationTests.test_split_keeps_tied_timestamps_in_earlier_part) ... ok
+test_split_with_only_one_timestamp_is_rejected (test_evaluation.EvaluationTests.test_split_with_only_one_timestamp_is_rejected) ... ok
+test_test_answers_do_not_change_forecasts (test_evaluation.EvaluationTests.test_test_answers_do_not_change_forecasts) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.274s
+
+OK

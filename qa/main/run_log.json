@@ -1,0 +1,71 @@
+{
+  "started_at": "2026-12-05T14:09:25.162231+00:00",
+  "finished_at": "2026-12-05T14:09:25.603999+00:00",
+  "seconds": 0.44176874300001145,
+  "status": "passed",
+  "profile": "main",
+  "source": "/workspace/scratch/c5c1e07ee047/RatingFilm/runs/main",
+  "selected_alpha": 5,
+  "alphas": [
+    5,
+    20,
+    50
+  ],
+  "tolerance": 0.001,
+  "test_history": "train + validation; fixed during test",
+  "split": [
+    {
+      "part": "train",
+      "n_events": 12047,
+      "start": "2025-01-01 00:00:00",
+      "end": "2025-08-03 00:00:00"
+    },
+    {
+      "part": "validation",
+      "n_events": 3976,
+      "start": "2025-08-04 00:00:00",
+      "end": "2025-10-15 00:00:00"
+    },
+    {
+      "part": "test",
+      "n_events": 3977,
+      "start": "2025-10-16 00:00:00",
+      "end": "2025-12-26 00:00:00"
+    }
+  ],
+  "checks_passed": 15,
+  "config_sha256": "2b1f9f53edf9bb7ef3284bb576a21ed767a4c6a3254e9de40e822a4608e117d7",
+  "source_csv_sha256": {
+    "data/movies.csv": "85bdfe82a043ee654cf2ac7e919a595dd31c18c47478905ce3e1425dd0052816",
+    "data/private/movie_parameters.csv": "15f808af4e0564d5a588ba01bbd25c1a09728f72546b31fe71ff18bbf62e39b2",
+    "data/private/user_parameters.csv": "1d0c7b2f9e2277b32945d7142c2f297cdeb380b55c5f262712ed3fa3a1ded677",
+    "data/ratings.csv": "d82a42df26b0622643a75d7e79ae860fe8055b57de439e87431a6488c4a943a9",
+    "data/users.csv": "ed2eca4d277a0c2e9aaab7d2702c2729b338a609e8f6ed46315c0a8ef0f6c70d",
+    "results/checks.csv": "3c0d240aa8664017f083087ca1b612b02496aae41c7ce9596952337fac8b8e35",
+    "results/error_examples.csv": "0eddd4717f30556a3c26a9427412be67d070b77d02feeaa98073d58eb6f661d5",
+    "results/genres.csv": "f1748b821da658c6624b184b20bff975038291de773c30825d6f35cfe24f8e8d",
+    "results/paired_intervals.csv": "f41cece63ff8d80d7b04cbb80d6ce7653b01d18ffd66b919f901ff60e658ab27",
+    "results/period_stability.csv": "7edb69e105ecd1fa615723310cb76bcf819805eeb43992d45e5419943ea55cf9",
+    "results/rankings/mean_min_20.csv": "2fbccf2a7902b9ebcd5b5d3dc350bacdc8210c08cc2f4a90a9dd1085ec452d21",
+    "results/rankings/popularity.csv": "f9b5c29db0d07e66ba7a53735e9c8957a54fa6f23e8f8c1feb82f61e11615101",
+    "results/rankings/raw_mean.csv": "64cc7c6fd6cb2062c08ecf0e279adbfa9ec5139ab4c3ed6a25992c02a162940d",
+    "results/rankings/smoothed.csv": "083999bb5220f0048380ca272a54b1c4035d928c5b792d9acba76771c921655d",
+    "results/split.csv": "dc7fbc4c269501d19f8e5f382fb7364c18a098e06da99efbc57b517beaef5031",
+    "results/test_metrics.csv": "270eeb577fa64cd6cbf228c740f7ca42eed817193cb606260687ad4193a3c51e",
+    "results/test_predictions.csv": "1977cfc05b43e54ae5eaa97fdd56dc2b2cc2703b259e26723373ee14b2e96600",
+    "results/top_overlap.csv": "5a9bb0f262192b4195fca00b27ccd9a45306e0e3b0d922f534451ca27422675c",
+    "results/validation_metrics.csv": "f10e04509290bec5fc2416427c5bef764e47cc690d8c68e3c1c720ece5f897d6"
+  },
+  "environment": {
+    "python": "3.12.16",
+    "numpy": "1.26.4",
+    "pandas": "2.1.4"
+  },
+  "command": [
+    "evaluation.py",
+    "--profile",
+    "main",
+    "--output",
+    "qa/main"
+  ]
+}
