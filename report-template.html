@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>
-      РейтингФильм
+      ФильмРейтинг
     </title>
     <style>
       :root {
@@ -418,7 +418,7 @@
   <body>
     <header>
       <strong>
-        РейтингФильм
+        ФильмРейтинг
       </strong>
       <nav aria-label="Разделы отчёта">
         <a href="#catalog">
@@ -681,12 +681,12 @@
       }
 
       function smoothedScore(movie, alpha) {
-        // Для фильма без голосов прогноз равен общему среднему при любом α, включая ноль.
+        // у фильма без голосов берём общее среднее
         if (movie.n_ratings === 0) return data.mean;
         return (movie.rating_sum + alpha * data.mean) / (movie.n_ratings + alpha);
       }
 
-      // Суммы оценок с шагом 0,5 записаны в JSON точно. Сортируем до округления для экрана.
+      // Сортируем по точным баллам а округляем только для показа
       function rankBy(movies, score) {
         return [...movies].sort((left, right) => {
           const difference = score(right) - score(left);
@@ -700,7 +700,7 @@
 
       function renderTable(ranking, mode, alpha) {
         const query = element("search").value.trim().toLocaleLowerCase("ru");
-        // Позиция относится ко всему рейтингу, даже когда поиск скрывает соседние строки.
+        // Поиск убирает строки но не меняет места в топе
         const matches = ranking
           .map((movie, index) => ({movie, rank: index + 1}))
           .filter(entry => entry.movie.title.toLocaleLowerCase("ru").includes(query));

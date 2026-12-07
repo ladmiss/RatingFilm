@@ -13,11 +13,6 @@ from analysis import GROUPS, METHODS, TOPS
 COLORS = ["#456B9B", "#127E78", "#BD592D"]
 
 
-def csv(frame, path):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    frame.to_csv(path, index=False, encoding="utf-8-sig", float_format="%.10g")
-
-
 def charts(folder, movies, train, tops, scores):
     folder.mkdir(parents=True, exist_ok=True)
     movie_counts = train.groupby("movie_id").size().reindex(movies["movie_id"], fill_value=0)
@@ -69,6 +64,11 @@ def number(value, digits=4):
     return "—" if pd.isna(value) else f"{value:.{digits}f}".replace(".", ",")
 
 
+def integer(value):
+    """Целое число с неразрывным пробелом между разрядами: 20 000."""
+    return f"{int(value):,}".replace(",", "\u00a0")
+
+
 def markdown_table(headers, rows):
     lines = [
         "| " + " | ".join(headers) + " |",
@@ -82,7 +82,7 @@ def count_table(parts):
     total = sum(map(len, parts))
     return markdown_table(
         ["Часть", "Оценок", "Доля", "Первая дата", "Последняя дата"],
-        ([name, len(part), f"{len(part)/total:.1%}".replace(".", ","),
+        ([name, integer(len(part)), f"{len(part)/total:.1%}".replace(".", ","),
           part["timestamp"].min().date(), part["timestamp"].max().date()]
          for name, part in zip(["Обучение", "Валидация", "Тест"], parts)),
     )
@@ -97,7 +97,8 @@ def comparison(delta, subject, reference):
 
 
 def write_report(path, profile_name, profile, parts, alpha, validation, scores, tops,
-                 genre_stats, periods, overlaps, checks, intervals, test_predictions):
+                 genre_stats, periods, overlaps, checks, intervals, test_predictions,
+                 generator=None):
     train, _, test = parts
     counts = scores.drop_duplicates("group").set_index("group")["n_events"]
     test_rows = []
@@ -108,7 +109,7 @@ def write_report(path, profile_name, profile, parts, alpha, validation, scores, 
             if counts[group] else "нет наблюдений"
             for m in METHODS
         ]
-        test_rows.append([group, counts[group], *values])
+        test_rows.append([group, integer(counts[group]), *values])
 
     leaders = []
     for method, ranking in tops.items():
@@ -144,7 +145,7 @@ def write_report(path, profile_name, profile, parts, alpha, validation, scores, 
                             for r in overlaps.itertuples())),
         ])
 
-    # Положительный выигрыш в абсолютной ошибке означает более точный прогноз.
+    # плюс означает что сглаженный прогноз оказался ближе
     gain = ((test_predictions["movie_mean"] - test_predictions["rating"]).abs()
             - (test_predictions["smoothed_mean"] - test_predictions["rating"]).abs())
     error_rows = []
@@ -152,7 +153,8 @@ def write_report(path, profile_name, profile, parts, alpha, validation, scores, 
         values = gain.loc[test_predictions["group"].eq(group)]
         better = int(values.gt(1e-10).sum())
         worse = int(values.lt(-1e-10).sum())
-        error_rows.append([group, len(values), better, worse, len(values) - better - worse,
+        error_rows.append([group, integer(len(values)), integer(better), integer(worse),
+                           integer(len(values) - better - worse),
                            number(values.median(), 3) if len(values) else "—"])
 
     first_delta = rmse.at["Все", "movie_mean"] - rmse.at["Все", "global_mean"]
@@ -178,9 +180,35 @@ def write_report(path, profile_name, profile, parts, alpha, validation, scores, 
         if counts["1–9"] else "В тесте нет оценок для фильмов с 1–9 голосами в истории."
     )
 
+    generator_section = ""
+    if generator is not None:
+        g = generator.set_index("metric")["value"]
+        users = profile["users"]
+        generator_section = "\n\n".join([
+            "## Как генератор выполнил заложенные правила",
+            "Скрытые параметры использованы только для этой проверки. Прогнозы их не получают.",
+            markdown_table(["Показатель", "Значение"], [
+                ["Фильмов без оценок за весь период", int(g["films_without_ratings"])],
+                ["Наибольшее число оценок у одного фильма", f"{integer(g['max_ratings_per_film'])} из {integer(users)} возможных"],
+                ["Сколько оценок дал бы вес популярности без потолка", integer(round(g["max_expected_without_cap"]))],
+                ["Фильмов, которые оценили не менее 90% зрителей", int(g["films_rated_by_90pct_users"])],
+                ["Доля оценок 1,0 / 5,0", f"{number(100 * g['share_rating_1'], 1)}% / {number(100 * g['share_rating_5'], 1)}%"],
+                ["Сдвиг среднего из-за округления и обрезки", number(g["clip_round_shift"], 3)],
+                ["Корреляция скрытого балла и логарифма популярности", number(g["corr_base_vs_log_popularity"], 2)],
+                ["Корреляция наблюдаемого среднего и скрытого балла (фильмы с 20+ оценками)", number(g["corr_observed_vs_base_20plus"], 2)],
+            ]),
+            "Каждый зритель оценивает фильм не больше одного раза, поэтому у фильма не может быть больше оценок, "
+            "чем зрителей. Для самых популярных фильмов этот потолок срабатывает: число их оценок меньше, "
+            "чем следовало бы из веса популярности, а остальные фильмы получают немного больше голосов. "
+            "Параметры генератора после просмотра результатов не менялись; это ограничение учитывается при выводах. "
+            "Обрезка до диапазона 1–5 и округление сдвигают среднюю наблюдаемую оценку относительно скрытого балла. "
+            "Скрытый балл и популярность генерируются независимо, поэтому их выборочная корреляция близка к нулю "
+            "с точностью до случайного разброса.",
+        ])
+
     team = Path(__file__).with_name("TEAM.md").read_text(encoding="utf-8-sig").strip()
     names = {"main": "Основной", "quick": "Пробный", "fallback": "Запасной"}
-    report = f"""# РейтингФильм
+    report = f"""# ФильмРейтинг
 
 У одного фильма единственный зритель поставил пятёрку. У другого средняя оценка 4,5 по сотне голосов. Какой балл лучше предсказывает, что поставит следующий зритель? На этот вопрос можно ответить, если рассчитать оба рейтинга по прошлым оценкам и проверить их на более поздних.
 
@@ -190,11 +218,13 @@ def write_report(path, profile_name, profile, parts, alpha, validation, scores, 
 
 ## Данные и постановка опыта
 
-{names[profile_name]} вариант включает {profile['movies']} фильмов, {profile['users']} зрителей и {profile['ratings']} вымышленных оценок за {profile['days']} дней. Базовый балл фильма и вес его популярности выбираются независимо. Популярные фильмы чаще получают голоса. У каждого зрителя есть постоянная склонность завышать или занижать баллы. К базовому баллу прибавляются это смещение и случайный шум, затем результат округляется с шагом 0,5 и ограничивается диапазоном от 1 до 5. Каждый зритель может оценить конкретный фильм один раз. Прогнозы строятся по зарегистрированным оценкам. Скрытые параметры хранятся отдельно.
+{names[profile_name]} вариант включает {integer(profile['movies'])} фильмов, {integer(profile['users'])} зрителей и {integer(profile['ratings'])} вымышленных оценок за {profile['days']} дней. Базовый балл фильма и вес его популярности выбираются независимо. Популярные фильмы чаще получают голоса. У каждого зрителя есть постоянная склонность завышать или занижать баллы. К базовому баллу прибавляются это смещение и случайный шум, затем результат округляется с шагом 0,5 и ограничивается диапазоном от 1 до 5. Каждый зритель может оценить конкретный фильм один раз. Прогнозы строятся по зарегистрированным оценкам. Скрытые параметры хранятся отдельно.
 
 Границы разбиения проведены по датам в пропорции примерно 60/20/20. Все голоса одного дня входят в одну часть. Обучение даёт исходные рейтинги, валидация служит для выбора силы сглаживания, тест — для окончательного сравнения. При такой постановке для прогноза доступны только более ранние наблюдения. Тот же принцип лежит в основе проверки с последовательным сдвигом временной границы. [Hyndman, Athanasopoulos, «Time series cross-validation»](https://otexts.com/fpp3/tscv.html)
 
 {count_table(parts)}
+
+{generator_section}
 
 ## Как один фильм оказывается в четырёх разных списках
 
@@ -222,7 +252,7 @@ def write_report(path, profile_name, profile, parts, alpha, validation, scores, 
 
 {markdown_table(["Прошлых голосов", "Оценок", "Точнее после сглаживания", "Хуже", "Без изменения", "Медианный выигрыш"], error_rows)}
 
-На фильмы с десятью и более прошлыми голосами пришлось {counts['10+']} из {len(test)} тестовых оценок. Поэтому небольшая группа фильмов с малым числом голосов слабо влияет на общую RMSE, даже когда для отдельного прогноза поправка заметна.
+На фильмы с десятью и более прошлыми голосами пришлось {integer(counts['10+'])} из {integer(len(test))} тестовых оценок. Поэтому небольшая группа фильмов с малым числом голосов слабо влияет на общую RMSE, даже когда для отдельного прогноза поправка заметна.
 
 ## Проверка на других периодах и историях голосования
 
@@ -235,7 +265,7 @@ def write_report(path, profile_name, profile, parts, alpha, validation, scores, 
 ## Почему жанры получили разные баллы
 
 {markdown_table(["Жанр", "Фильмов в каталоге", "Оценок в обучении", "Средний балл"],
-    ([r.genre, r.n_movies, r.n_events, number(r.mean_rating, 2)] for r in genre_stats.itertuples()))}
+    ([r.genre, r.n_movies, integer(r.n_events), number(r.mean_rating, 2)] for r in genre_stats.itertuples()))}
 
 Жанровое среднее рассчитано по отдельным голосам, поэтому популярные фильмы сильнее влияют на результат своего жанра. Жанр присвоен независимо от качества фильма. Эти различия описывают состав конкретной выборки.
 
@@ -244,7 +274,7 @@ def write_report(path, profile_name, profile, parts, alpha, validation, scores, 
 В таблице Δ RMSE равна RMSE сглаженного прогноза минус RMSE среднего фильма. Отрицательное значение означает выигрыш от сглаживания. Внутри каждой группы проведён парный бутстрэп по фильмам. При каждом повторе случайно выбирались фильмы с возвращением, причём в выборку попадали все их тестовые оценки и оба соответствующих прогноза. Нижняя и верхняя границы — процентили 2,5% и 97,5% полученных разниц.
 
 {markdown_table(["Прошлых голосов", "Фильмов", "Оценок", "Δ RMSE", "Нижняя граница", "Верхняя граница"],
-    ([r.group, r.films, r.events, number(r.delta), number(r.low), number(r.high)] for r in intervals.itertuples()))}
+    ([r.group, r.films, integer(r.events), number(r.delta), number(r.low), number(r.high)] for r in intervals.itertuples()))}
 
 **По первой гипотезе.** {first_result} Это сравнение относится к следующим голосам в заданной модели зрителей и фильмов.
 

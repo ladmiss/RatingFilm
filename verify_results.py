@@ -22,7 +22,7 @@ def check(ok, message):
 
 
 def compare(actual, expected, label):
-    # При сохранении CSV числа округляются до десяти значащих цифр.
+    # CSV хранит до десяти значащих цифр
     ok = actual == "" if expected is None else isclose(float(actual), expected, abs_tol=5e-9, rel_tol=0)
     check(ok, f"{label}: в CSV {actual!r}, ожидалось {expected!r}")
 
@@ -116,7 +116,7 @@ def check_rankings(folder, movies, history, alpha):
     specs = (("popularity", 0, "count"), ("raw_mean", 1, 1), ("mean_min_20", 20, 1), ("smoothed", 0, 2))
     for name, minimum, column in specs:
         pool = [mid for mid, (n, _) in values.items() if n >= minimum]
-        # При одинаковом балле или числе голосов первым идёт меньший числовой ID.
+        # При равенстве выше фильм с меньшим ID
         def order(mid):
             count, predictions = values[mid]
             score = count if column == "count" else predictions[column]
@@ -134,8 +134,8 @@ def check_rankings(folder, movies, history, alpha):
             compare(row["smoothed_mean"], smooth, label + ", сглаженный балл")
 
 
-def verify(profile):
-    folder = ROOT / "runs" / profile
+def verify(profile, folder=None):
+    folder = Path(folder) if folder is not None else ROOT / "runs" / profile
     results = folder / "results"
     settings = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))["analysis"]
     train, validation, test = split_data(read_csv(folder / "data/ratings.csv"), read_csv(results / "split.csv"))

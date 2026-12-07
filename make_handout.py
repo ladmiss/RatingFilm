@@ -45,7 +45,7 @@ def team_rows(path):
         cells = re.split(r"(?<!\\)\|", line[1:].removesuffix("|"))
         if len(cells) != 2:
             raise ValueError("В строке TEAM.md нужны имя участника и его вклад")
-        rows.append([cell.strip().replace(r"\|", "|") for cell in cells])
+        rows.append([cell.strip().replace(r"\|", "|").replace("`", "") for cell in cells])
     return rows
 
 
@@ -58,7 +58,7 @@ def integer(value):
 
 
 def register_fonts():
-    # Пакет matplotlib из requirements.txt содержит эти шрифты для всех платформ.
+    # Берём шрифты вместе с matplotlib чтобы кириллица была в PDF
     try:
         import matplotlib
         folder = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
@@ -82,7 +82,7 @@ class Page:
         canvas.rect(0, 0, WIDTH, HEIGHT, stroke=0, fill=1)
         canvas.setFillColor(colors.HexColor(GREEN))
         canvas.setFont("Bold", 8.5)
-        canvas.drawString(LEFT, HEIGHT - 36, "РейтингФильм")
+        canvas.drawString(LEFT, HEIGHT - 36, "ФильмРейтинг")
         canvas.setFont("Text", 8.5)
         canvas.drawRightString(WIDTH - LEFT, HEIGHT - 36, label)
         self.line(47)
@@ -149,8 +149,8 @@ class Page:
         self.line(HEIGHT - 39)
         self.canvas.setFont("Text", 8)
         self.canvas.setFillColor(colors.HexColor(MUTED))
-        self.canvas.drawString(LEFT, 23, "РейтингФильм   /   основной эксперимент")
-        self.canvas.drawRightString(WIDTH - LEFT, 23, f"{self.canvas.getPageNumber()} / 4")
+        self.canvas.drawString(LEFT, 23, "ФильмРейтинг   /   основной эксперимент")
+        self.canvas.drawRightString(WIDTH - LEFT, 23, f"{self.canvas.getPageNumber()} / 5")
         self.canvas.showPage()
 
 
@@ -170,12 +170,12 @@ def main():
     split = read("split.csv")
 
     canvas = Canvas(str(ROOT / "film-rating.pdf"), pagesize=A4, pageCompression=1, invariant=1)
-    canvas.setTitle("РейтингФильм")
-    canvas.setAuthor("РейтингФильм")
+    canvas.setTitle("ФильмРейтинг")
+    canvas.setAuthor("ФильмРейтинг")
     canvas.setSubject("Рейтинг фильмов и точность прогноза зрительских оценок")
 
     p = Page(canvas, "Данные и исследовательский вопрос")
-    p.text("РейтингФильм", font="Display", size=38, color=GREEN, bottom=0)
+    p.text("ФильмРейтинг", font="Display", size=38, color=GREEN, bottom=0)
     p.text("Сколько стоит одна пятёрка?", font="Display", size=21, bottom=16)
     p.callout(f"У фильма «{escape(top_raw['title'])}» средний балл {number(top_raw['raw_mean'],2)} "
               f"по одной оценке. У фильма «{escape(winner['title'])}» средний балл "
@@ -288,6 +288,9 @@ def main():
     p.text(f'<a href="{imdb}" color="{GREEN}"><u>IMDb · Ratings FAQ</u></a> — взвешивание оценок в рейтингах фильмов.<br/>'
            f'<a href="{otexts}" color="{GREEN}"><u>R. Hyndman, G. Athanasopoulos · Forecasting: Principles and Practice, §5.10</u></a> '
            '— проверка прогнозов со сдвигающейся временной границей.', size=9.1, bottom=12)
+    p.end()
+
+    p = Page(canvas, "Команда")
     p.heading("Участники и фактический вклад")
     p.table(["Имя участника","Что сделал(а) и где посмотреть результат"],
             team_rows(ROOT / "TEAM.md"),[.37,.63],row_height=26)

@@ -19,11 +19,13 @@ TOPS = {
 
 
 def temporal_split(ratings):
+    if ratings.empty:
+        raise ValueError("Нет событий для временного разбиения")
     ordered = ratings.sort_values(["timestamp", "rating_id"], ignore_index=True)
     dates = ordered["timestamp"]
     last_train_date = dates.iloc[len(ordered) * 60 // 100 - 1]
     last_validation_date = dates.iloc[len(ordered) * 80 // 100 - 1]
-    # Включаем в раннюю часть все оценки, поставленные в пограничный день.
+    # пограничный день целиком оставляем слева
     train_end = dates.searchsorted(last_train_date, side="right")
     known_end = dates.searchsorted(last_validation_date, side="right")
     parts = ordered.iloc[:train_end], ordered.iloc[train_end:known_end], ordered.iloc[known_end:]
@@ -148,13 +150,13 @@ def genres_summary(movies, train):
 
 def period_stability(before_test, alphas, tolerance):
     days = before_test["timestamp"].drop_duplicates().sort_values().to_numpy()
-    # Три последовательных окна в конце периода до теста.
+    # берём три окна из конца истории до теста
     windows = np.array_split(days[len(days) * 5 // 8:], 3)
     comparisons = []
     for days_in_window in windows:
         past = before_test.loc[before_test["timestamp"].lt(days_in_window[0])]
         window = before_test.loc[before_test["timestamp"].isin(days_in_window)]
-        # Последнюю пятую часть прошлых дат оставляем для выбора коэффициента.
+        # последняя пятая часть истории нужна для выбора альфы
         past_days = past["timestamp"].drop_duplicates().sort_values()
         tuning_start = past_days.iloc[len(past_days) * 4 // 5]
         early = past.loc[past["timestamp"].lt(tuning_start)]

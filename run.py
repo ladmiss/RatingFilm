@@ -7,13 +7,20 @@ import numpy as np
 import pandas as pd
 
 from analysis import (
-    METHODS, fit, genres_summary, metrics, period_stability, predict, rankings,
-    select_alpha, smooth, temporal_split,
+    METHODS,
+    fit,
+    genres_summary,
+    metrics,
+    period_stability,
+    predict,
+    rankings,
+    select_alpha,
+    smooth,
+    temporal_split,
 )
-from generate import generate, make_ratings
-from research import paired_intervals, error_examples, write_html
-from reporting import charts, csv, write_report
-
+from generate import START_DATE, generate, generator_profile, make_ratings, write_csv, write_dataset
+from reporting import charts, write_report
+from research import error_examples, paired_intervals, write_html
 
 ROOT = Path(__file__).resolve().parent
 
@@ -48,8 +55,8 @@ def check_data(checks, catalog, ratings, profile, rules, parts):
     checks.add("Оценки лежат в диапазоне 1–5 с шагом 0,5",
                ratings["rating"].between(1, 5).all() and ratings["rating"].mul(2).mod(1).eq(0).all())
     checks.add("Оценки находятся в заданном интервале дат",
-               ratings["timestamp"].between(pd.Timestamp("2025-01-01"),
-                       pd.Timestamp("2025-01-01") + pd.Timedelta(days=profile["days"] - 1)).all())
+               ratings["timestamp"].between(START_DATE,
+                                            START_DATE + pd.Timedelta(days=profile["days"] - 1)).all())
     train, validation, test = parts
     counts = train.groupby("movie_id").size()
     checks.add("В обучении есть фильмы с 1–9 и с 20+ оценками",
@@ -111,7 +118,7 @@ def top_overlap(catalog, profile, rules, alpha, seeds):
     return pd.DataFrame(rows)
 
 
-def run(config, profile_name, output):
+def run(config, profile_name, output, until="test"):
     start = perf_counter()
     profile = config["profiles"][profile_name]
     rules = config["generator"]
@@ -133,11 +140,36 @@ def run(config, profile_name, output):
     period_scores = period_stability(pretest, settings["alphas"], settings["alpha_tolerance"])
     checks.add("В каждом окне коэффициент выбран до первой проверяемой оценки",
                (period_scores["tuning_end"] < period_scores["start"]).all())
+    split_rows = [
+        {"part": name, "n_events": len(part), "start": part["timestamp"].min(),
+         "end": part["timestamp"].max()}
+        for name, part in zip(("train", "validation", "test"), parts)
+    ]
+    if until == "validation":
+        # на этапе выбора выгружаем только оценки до теста
+        output.mkdir(parents=True, exist_ok=False)
+        write_dataset(catalog, pretest, output / "data")
+        for name, table in tops.items():
+            write_csv(table, output / f"results/rankings/{name}.csv")
+        for name, table in {
+            "checks": pd.DataFrame(checks.rows),
+            "split": pd.DataFrame(split_rows),
+            "genres": genre_stats,
+            "validation_metrics": validation_scores,
+            "period_stability": period_scores,
+            "generator_profile": generator_profile(catalog, pretest),
+        }.items():
+            write_csv(table, output / f"results/{name}.csv")
+        print(f"{profile_name}: этап выбора завершён, alpha={alpha}, тестовые оценки не выгружались. "
+              f"train={len(train)}, validation={len(validation)}, checks={len(checks.rows)}, "
+              f"seconds={perf_counter() - start:.2f}")
+        return
+
     overlaps = pd.DataFrame()
     if profile_name == "main":
         overlaps = top_overlap(catalog, profile, rules, alpha, settings["stability_seeds"])
 
-    # На тесте используем общую историю и уже выбранный коэффициент.
+    # на всём тесте история и альфа остаются фиксированными
     test_predictions = predict(test, fit(pretest), alpha)
     checks.add("Все три метода получили одни и те же тестовые события",
                test_predictions["rating_id"].equals(test["rating_id"])
@@ -146,18 +178,9 @@ def run(config, profile_name, output):
     checks.add("Тестовые группы покрывают все события без пересечений",
                scores.loc[scores["group"].ne("Все")].groupby("method")["n_events"].sum().eq(len(test)).all())
 
-    csv(catalog.movies, output / "data/movies.csv")
-    csv(catalog.users, output / "data/users.csv")
-    csv(ratings, output / "data/ratings.csv")
-    csv(catalog.movie_parameters, output / "data/private/movie_parameters.csv")
-    csv(catalog.user_parameters, output / "data/private/user_parameters.csv")
+    write_dataset(catalog, ratings, output / "data")
     for name, table in tops.items():
-        csv(table, output / f"results/rankings/{name}.csv")
-    split_rows = [
-        {"part": name, "n_events": len(part), "start": part["timestamp"].min(),
-         "end": part["timestamp"].max()}
-        for name, part in zip(("train", "validation", "test"), parts)
-    ]
+        write_csv(table, output / f"results/rankings/{name}.csv")
     intervals = paired_intervals(test_predictions, settings["bootstrap_seed"], settings["bootstrap_repeats"])
     examples = error_examples(test_predictions, catalog.movies)
     errors = scores.pivot(index="group", columns="method", values="rmse")
@@ -165,6 +188,7 @@ def run(config, profile_name, output):
     measured = intervals.set_index("group")["delta"].reindex(deltas.index)
     checks.add("Разница RMSE по фильмам совпадает с разницей итоговых метрик",
                np.allclose(measured, deltas, equal_nan=True))
+    generator = generator_profile(catalog, ratings)
     result_tables = {
         "paired_intervals": intervals,
         "error_examples": examples,
@@ -175,14 +199,16 @@ def run(config, profile_name, output):
         "test_predictions": test_predictions,
         "test_metrics": scores,
         "period_stability": period_scores,
+        "generator_profile": generator,
     }
     if not overlaps.empty:
         result_tables["top_overlap"] = overlaps
     for name, table in result_tables.items():
-        csv(table, output / f"results/{name}.csv")
+        write_csv(table, output / f"results/{name}.csv")
     charts(output / "results/figures", catalog.movies, train, tops, scores)
     write_report(output / "report.md", profile_name, profile, parts, alpha, validation_scores,
-                 scores, tops, genre_stats, period_scores, overlaps, checks.rows, intervals, test_predictions)
+                 scores, tops, genre_stats, period_scores, overlaps, checks.rows, intervals, test_predictions,
+                 generator)
     write_html(output, profile, alpha, train_history, tops, scores, intervals, examples,
                settings["bootstrap_repeats"], validation_scores, split_rows)
     print(f"{profile_name}: alpha={alpha}, train={len(train)}, validation={len(validation)}, "
@@ -193,10 +219,16 @@ def main():
     parser = argparse.ArgumentParser(description="Run the FilmRating project")
     parser.add_argument("--profile", choices=("quick", "main", "fallback"), default="main")
     parser.add_argument("--output", type=Path, help="Output directory (default: runs/<profile>)")
+    parser.add_argument("--until", choices=("validation", "test"), default="test",
+                        help="validation: выбрать α и сохранить только обучение и валидацию")
     args = parser.parse_args()
     config = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
-    output = args.output if args.output is not None else ROOT / "runs" / args.profile
-    run(config, args.profile, output)
+    folder = f"{args.profile}-validation" if args.until == "validation" else args.profile
+    output = args.output if args.output is not None else ROOT / "runs" / folder
+    try:
+        run(config, args.profile, output, args.until)
+    except FileExistsError:
+        parser.exit(1, f"Папка {output} уже существует. Выберите новый путь для этапа валидации.\n")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+venv/
+runs/repeat/
+runs/main-data/
+runs/stage/
+runs/*-validation/
+qa/repeat/
