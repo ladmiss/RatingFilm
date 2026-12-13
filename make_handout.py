@@ -1,34 +1,36 @@
-"""Печатный отчёт основного прогона. Запуск: python make_handout.py."""
+"""Отчёт основного эксперимента на основе сохранённых CSV."""
+
 import csv
 import json
-import os
-import re
+from collections import Counter
 from pathlib import Path
+from statistics import mean
 from xml.sax.saxutils import escape
 
-from reportlab.lib import colors
-from reportlab.lib.enums import TA_RIGHT
-from reportlab.lib.pagesizes import A4
+import matplotlib
+from reportlab.lib.colors import HexColor
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
-from reportlab.platypus import Paragraph, Table, TableStyle
+from reportlab.platypus import Paragraph
 
 
 ROOT = Path(__file__).resolve().parent
 RESULTS = ROOT / "runs" / "main" / "results"
-WIDTH, HEIGHT = A4
-LEFT = 48
-BODY = WIDTH - 2 * LEFT
-INK = "#202824"
-GREEN = "#164F43"
-MUTED = "#4C5D56"
-LIGHT = "#E4EEE8"
-LINE = "#BACAC0"
-RUST = "#924329"
-PAPER = "#FFFEFA"
+W, H = 864, 540
+M = 48
+BODY = W - 2 * M
+INK = "#181D25"
+RED = "#852437"
+GRAY = "#435063"
+RULE = "#BDC3CA"
+
+
+def fonts():
+    folder = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+    for name in ("DejaVuSans", "DejaVuSans-Bold", "DejaVuSerif", "DejaVuSerif-Bold"):
+        pdfmetrics.registerFont(TTFont(name, str(folder / (name + ".ttf"))))
 
 
 def read(name):
@@ -36,266 +38,301 @@ def read(name):
         return list(csv.DictReader(stream))
 
 
-def team_rows(path):
-    """Прочитать две колонки таблицы участников из общего Markdown-файла."""
-    lines = [line.strip() for line in path.read_text(encoding="utf-8-sig").splitlines()
-             if line.strip().startswith("|")]
-    rows = []
-    for line in lines[2:]:
-        cells = re.split(r"(?<!\\)\|", line[1:].removesuffix("|"))
-        if len(cells) != 2:
-            raise ValueError("В строке TEAM.md нужны имя участника и его вклад")
-        rows.append([cell.strip().replace(r"\|", "|").replace("`", "") for cell in cells])
-    return rows
+def num(value, digits=4):
+    return f"{float(value):.{digits}f}".replace(".", ",").replace("-", "−")
 
 
-def number(value, places=4):
-    return f"{float(value):.{places}f}".replace(".", ",")
+def count(n):
+    return f"{int(n):,}".replace(",", " ")
 
 
-def integer(value):
-    return f"{int(value):,}".replace(",", " ")
+def date(s):
+    return ".".join(s.split("-")[::-1])
 
 
-def register_fonts():
-    # Берём шрифты вместе с matplotlib чтобы кириллица была в PDF
-    try:
-        import matplotlib
-        folder = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
-    except ImportError:
-        folder = Path(os.environ.get("WINDIR", "")) / "Fonts"
-    names = {"Text": "DejaVuSans", "Bold": "DejaVuSans-Bold", "Display": "DejaVuSerif"}
-    for name, filename in names.items():
-        pdfmetrics.registerFont(TTFont(name, str(folder / (filename + ".ttf"))))
+def team():
+    rows = (ROOT / "TEAM.md").read_text(encoding="utf-8-sig").splitlines()
+    table = [line for line in rows if line.startswith("|")][2:]
+    return [[x.strip().replace(chr(96), "") for x in line.strip("|").split("|")] for line in table]
 
 
-def styled(text, font="Text", size=10.5, color=INK, leading=None, align=0):
-    style = ParagraphStyle("text", fontName=font, fontSize=size, leading=leading or size * 1.43,
-                           textColor=colors.HexColor(color), alignment=align, splitLongWords=1)
-    return Paragraph(text, style)
+class Report:
+    def __init__(self, path):
+        self.c = Canvas(str(path), pagesize=(W, H), invariant=1, lang="ru-RU")
+        self.c.setTitle("ФильмРейтинг. Устойчивость средних оценок фильмов")
+        self.c.setSubject("Учебный проект по анализу синтетических данных")
+        self.c.setAuthor(", ".join(row[0] for row in team()))
+        self.page = 0
 
+    def line(self, x, y, end, color=RULE, weight=0.65):
+        self.c.setStrokeColor(HexColor(color))
+        self.c.setLineWidth(weight)
+        self.c.line(x, H - y, end, H - y)
 
-class Page:
-    def __init__(self, canvas, label):
-        self.canvas = canvas
-        canvas.setFillColor(colors.HexColor(PAPER))
-        canvas.rect(0, 0, WIDTH, HEIGHT, stroke=0, fill=1)
-        canvas.setFillColor(colors.HexColor(GREEN))
-        canvas.setFont("Bold", 8.5)
-        canvas.drawString(LEFT, HEIGHT - 36, "ФильмРейтинг")
-        canvas.setFont("Text", 8.5)
-        canvas.drawRightString(WIDTH - LEFT, HEIGHT - 36, label)
-        self.line(47)
-        self.y = 72
+    def label(self, x, y, text, size=15, color=INK, bold=False, align="left",
+              font="DejaVuSans", limit=None):
+        face = font + ("-Bold" if bold else "")
+        length = pdfmetrics.stringWidth(str(text), face, size)
+        if limit and length > limit + 0.1:
+            raise ValueError(f"Стр. {self.page}. Ширина {length:.1f} > {limit} у {text}")
+        left = x - length * {"left": 0, "right": 1, "center": 0.5}[align]
+        if left < M - 1 or left + length > W - M + 1:
+            raise ValueError(f"Стр. {self.page}. Поля у {text}")
+        self.c.setFillColor(HexColor(color))
+        self.c.setFont(face, size)
+        self.c.drawString(left, H - y, str(text))
 
-    def line(self, top):
-        self.canvas.setStrokeColor(colors.HexColor(LINE))
-        self.canvas.setLineWidth(0.6)
-        self.canvas.line(LEFT, HEIGHT - top, WIDTH - LEFT, HEIGHT - top)
+    def text(self, y, text, size=17, *, x=M, width=BODY, color=INK, until=480):
+        style = ParagraphStyle("body", fontName="DejaVuSerif", fontSize=size,
+                               leading=size * 1.36, textColor=HexColor(color))
+        p = Paragraph(escape(text), style)
+        _, height = p.wrap(width, H)
+        if y + height > until:
+            raise ValueError(f"Стр. {self.page}. Конец {y + height:.1f} > {until} у {text[:50]}")
+        p.drawOn(self.c, x, H - y - height)
 
-    def text(self, text, *, font="Text", size=10.5, color=INK, bottom=10):
-        para = styled(text, font, size, color)
-        _, height = para.wrap(BODY, HEIGHT)
-        para.drawOn(self.canvas, LEFT, HEIGHT - self.y - height)
-        self.y += height + bottom
+    def start(self, topic, title, source, size=26):
+        if self.page:
+            self.c.showPage()
+        self.page += 1
+        key = str(self.page)
+        self.c.bookmarkPage(key)
+        self.c.addOutlineEntry(title, key)
+        self.label(M, 34, "ФильмРейтинг", 13, RED, True)
+        self.label(W - M, 34, topic, 13, GRAY, align="right")
+        self.line(M, 46, W - M, RED, 1)
+        self.label(M, 91, title, size, bold=True, font="DejaVuSerif")
+        self.line(M, 492, W - M)
+        self.label(M, 516, source, 11.5, GRAY, limit=BODY - 65)
+        self.label(W - M, 516, self.page, 13, RED, True, "right")
 
-    def title(self, text):
-        self.text(text, font="Display", size=25, color=GREEN, bottom=14)
+    def table(self, y, headers, rows, widths, *, left=1, size=15, step=34, selected=None):
+        assert len(headers) == len(widths) and sum(widths) == BODY
+        self.line(M, y, W - M, INK, 1)
+        for i, row in enumerate([headers] + rows):
+            x = M
+            assert len(row) == len(widths)
+            for k, (v, width) in enumerate(zip(row, widths)):
+                highlight = (i - 1 == selected) and i != 0
+                anchor = x + 7 if k < left else x + width - 7
+                self.label(anchor, y + step / 2 + 5, v, size if i else min(13.5, size),
+                           RED if highlight else INK, highlight or not i,
+                           "left" if k < left else "right", limit=width - 13)
+                x += width
+            y += step
+            edge = i in (0, len(rows))
+            self.line(M, y, W - M, INK if edge else RULE, 0.8 if edge else 0.4)
+        return y
 
-    def heading(self, text):
-        self.text(text, font="Bold", size=12, color=GREEN, bottom=7)
-
-    def table(self, heads, rows, widths, *, size=9.1, numeric=(), row_height=None):
-        values = []
-        for index, row in enumerate([heads, *rows]):
-            values.append([
-                styled(escape(str(cell)), "Bold" if index == 0 else "Text",
-                       size - .4 if index == 0 else size, GREEN if index == 0 else INK,
-                       leading=size * 1.3, align=TA_RIGHT if column in numeric else 0)
-                for column, cell in enumerate(row)
-            ])
-        heights = ([0] + [row_height] * len(rows)) if row_height else None
-        table = Table(values, colWidths=[BODY * w for w in widths], minRowHeights=heights)
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(LIGHT)),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-            ("LEFTPADDING", (0, 0), (-1, -1), 7), ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-            ("LINEBELOW", (0, 0), (-1, -1), .45, colors.HexColor(LINE)),
-        ]))
-        _, h = table.wrap(BODY, HEIGHT)
-        table.drawOn(self.canvas, LEFT, HEIGHT - self.y - h)
-        self.y += h + 15
-
-    def callout(self, text):
-        para = styled(text, "Text", 11, GREEN)
-        _, h = para.wrap(BODY - 30, HEIGHT)
-        self.canvas.setFillColor(colors.HexColor(LIGHT))
-        self.canvas.roundRect(LEFT, HEIGHT - self.y - h - 22, BODY, h + 22, 5, stroke=0, fill=1)
-        para.drawOn(self.canvas, LEFT + 15, HEIGHT - self.y - h - 11)
-        self.y += h + 36
-
-    def image(self, path, max_height):
-        image = ImageReader(path)
-        w, h = image.getSize()
-        scale = min(BODY / w, max_height / h)
-        self.canvas.drawImage(image, LEFT + (BODY - w * scale) / 2, HEIGHT - self.y - h * scale,
-                              w * scale, h * scale)
-        self.y += h * scale + 10
-
-    def end(self):
-        if self.y > HEIGHT - 46:
-            raise ValueError(f"Содержание не помещается на странице {self.canvas.getPageNumber()}")
-        self.line(HEIGHT - 39)
-        self.canvas.setFont("Text", 8)
-        self.canvas.setFillColor(colors.HexColor(MUTED))
-        self.canvas.drawString(LEFT, 23, "ФильмРейтинг   /   основной эксперимент")
-        self.canvas.drawRightString(WIDTH - LEFT, 23, f"{self.canvas.getPageNumber()} / 5")
-        self.canvas.showPage()
+    def fraction(self, x, y, width, numerator, denominator):
+        self.label(x, y - 10, numerator, 19, RED, align="center", font="DejaVuSerif")
+        self.line(x - width / 2, y, x + width / 2, RED, 1.15)
+        self.label(x, y + 23, denominator, 19, RED, align="center", font="DejaVuSerif")
 
 
 def main():
-    register_fonts()
+    fonts()
     cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
     profile = cfg["profiles"]["main"]
-    ranks = {key: read(f"rankings/{key}.csv") for key in ("popularity","raw_mean","mean_min_20","smoothed")}
-    top_raw = ranks["raw_mean"][0]
-    winner = ranks["smoothed"][0]
-    changed = next(r for r in ranks["smoothed"] if r["movie_id"] == top_raw["movie_id"])
-    validation = [r for r in read("validation_metrics.csv") if r["method"] == "smoothed_mean"]
-    alpha = next(r["alpha"] for r in validation if r["selected"] == "True")
-    scores = {(r["group"],r["method"]): r for r in read("test_metrics.csv")}
+    events = read("../data/ratings.csv")
+    split = read("split.csv")
+    train, val, test = [int(r["n_events"]) for r in split]
+    mu = mean(float(r["rating"]) for r in events[:train])
+    history = train + val
+    val_rows = [r for r in read("validation_metrics.csv") if r["method"] == "smoothed_mean"]
+    alpha = int(next(r["alpha"] for r in val_rows if r["selected"] == "True"))
+    names = ["popularity", "raw_mean", "mean_min_20", "smoothed"]
+    tops = [read(f"rankings/{k}.csv") for k in names]
+    popular, raw, threshold, smoothed = tops
+    groups = ["Все", "0", "1–9", "10+"]
+    methods = ["global_mean", "movie_mean", "smoothed_mean"]
+    scores = {(r["group"], r["method"]): r for r in read("test_metrics.csv")}
     intervals = {r["group"]: r for r in read("paired_intervals.csv")}
     rare = intervals["1–9"]
-    split = read("split.csv")
+    top, stable = raw[0], smoothed[0]
+    lookup = [{r["movie_id"]: r for r in t} for t in tops]
+    ranks = [{r["movie_id"] for r in t[:10]} for t in tops]
 
-    canvas = Canvas(str(ROOT / "film-rating.pdf"), pagesize=A4, pageCompression=1, invariant=1)
-    canvas.setTitle("ФильмРейтинг")
-    canvas.setAuthor("ФильмРейтинг")
-    canvas.setSubject("Рейтинг фильмов и точность прогноза зрительских оценок")
+    report = Report(ROOT / "film-rating.pdf")
+    r = report
+    r.start("СПбГУ     Матмех     ИИНОД", "Устойчивость средних оценок фильмов",
+            "Тема 4. Синтетические данные за 12 условных месяцев. Параметры в config.json.")
+    r.text(116, f"У фильма «{top['title']}» одна пятёрка. У фильма «{stable['title']}» "
+           f"средний балл {num(stable['raw_mean'], 2)} по {stable['n_ratings']} оценкам. "
+           "Как предсказать оценку следующего зрителя?", 19, until=206)
+    r.table(217, ["Таблица", "Строк", "Что хранится в одной строке"], [
+        ["movies", count(profile["movies"]), "Фильм, вымышленное название и жанр"],
+        ["users", count(profile["users"]), "Идентификатор зрителя"],
+        ["ratings", count(len(events)), "Зритель, фильм, дата, оценка и номер события"],
+    ], [158, 111, 499], left=3, step=33)
+    r.text(369, "Проверяем две гипотезы. Первая — среднее фильма даёт меньшую ошибку, чем "
+           "общее среднее по каталогу. Вторая — для фильмов с 1–9 голосами сглаживание "
+           "улучшает прогноз.", 16.8, until=446)
+    r.label(M, 473, "     ".join(" ".join(n.split()[:2]) for n, _ in team()), 14.5, RED)
 
-    p = Page(canvas, "Данные и исследовательский вопрос")
-    p.text("ФильмРейтинг", font="Display", size=38, color=GREEN, bottom=0)
-    p.text("Сколько стоит одна пятёрка?", font="Display", size=21, bottom=16)
-    p.callout(f"У фильма «{escape(top_raw['title'])}» средний балл {number(top_raw['raw_mean'],2)} "
-              f"по одной оценке. У фильма «{escape(winner['title'])}» средний балл "
-              f"{number(winner['raw_mean'],2)} по {winner['n_ratings']} оценкам. Какой рейтинг точнее "
-              "предскажет голос следующего зрителя?")
-    p.heading("Две гипотезы")
-    p.text("1. Прошлые оценки самого фильма дают более точный прогноз, чем одно среднее по всему каталогу.<br/>"
-           "2. Если голосов мало, прогноз выигрывает от сглаживания к общему среднему.")
-    p.heading("Откуда взялись данные")
-    p.text(f"{integer(profile['movies'])} фильмов, {integer(profile['users'])} зрителей и "
-           f"{integer(profile['ratings'])} синтетических голосов за {profile['days']} дней. Популярность "
-           "определяет шанс фильма получить голос. Базовый балл выбирается независимо. К нему добавляются "
-           "смещение зрителя и случайный шум. Генератор округляет оценку до половины балла и ограничивает "
-           "её шкалой 1–5. Каждый зритель оценивает конкретный фильм не более одного раза.")
-    p.heading("Как разделены оценки")
-    labels = {"train":"Обучение","validation":"Валидация","test":"Тест"}
-    p.table(["Этап","Первый день","Последний день","Оценок"],
-            [[labels[r["part"]],r["start"],r["end"],integer(r["n_events"])] for r in split],
-            [.29,.245,.245,.22], numeric=(3,))
-    p.text("Граница всегда проходит между датами. На обучении строятся рейтинги. На валидации "
-           "выбирается коэффициент сглаживания. Перед тестом средние пересчитываются по двум первым "
-           "отрезкам и фиксируются до конца тестового периода.", bottom=0)
-    p.end()
+    r.start("Данные и разбиение", "Как получены 20 000 оценок",
+            "generate.py, analysis.py, runs/main/results/split.csv. Единица времени — день.")
+    r.text(112, "У фильма есть базовый балл и независимый вес популярности. Чем больше вес, "
+           "тем чаще выбирается фильм. Одну пару зрителя и фильма можно выбрать только раз.",
+           16.5, until=185)
+    r.label(W / 2, 214, "Исходный балл = базовый балл + смещение зрителя + шум", 18,
+            RED, align="center", font="DejaVuSerif")
+    r.text(231, "Оценки округляем с шагом 0,5 и ограничиваем шкалой от 1 до 5. "
+           "Базовый балл и смещение постоянны. При прогнозе оба скрыты.", 16.3, until=284)
+    r.table(290, ["Часть", "Первая дата", "Последняя дата", "Событий", "Назначение"],
+            [[name, date(d["start"]), date(d["end"]), count(d["n_events"]), task]
+             for d, name, task in zip(split, ["Обучение", "Валидация", "Тест"],
+                                       ["Рейтинги", "Выбор α", "Проверка прогноза"])],
+            [141, 141, 167, 107, 212], left=5, step=31, size=14.5)
+    r.text(430, "Границы проходят между днями. Если на границу попало несколько оценок "
+           "с одной датой, все они остаются в более раннем периоде.", 15.5)
 
-    p = Page(canvas, "Рейтинги и сглаживание")
-    p.title("Кто оказывается первым")
-    labels = {"popularity":"Число голосов","raw_mean":"Средний балл","mean_min_20":"Средний при 20+","smoothed":"Сглаженный балл"}
-    p.table(["Сортировка","Фильм","Голосов","Средний","Сглаженный"],
-            [[labels[k],v[0]["title"],integer(v[0]["n_ratings"]),number(v[0]["raw_mean"],2),
-              number(v[0]["smoothed_mean"],2)] for k,v in ranks.items()],
-            [.245,.32,.13,.145,.16], numeric=(2,3,4))
-    p.heading("Что меняют пять условных голосов")
-    p.text("Сглаженный балл = (сумма баллов фильма + α × общее среднее) / (число голосов + α). "
-           "Если фильм пока никто не оценил, прогноз равен общему среднему. При сумме 8, двух голосах, "
-           "общем среднем 3 и α = 2 формула даёт (8 + 2 × 3) / (2 + 2) = 3,5.")
-    p.text(f"При выбранном α = {alpha} рейтинг фильма «{escape(top_raw['title'])}» снижается с "
-           f"{number(top_raw['raw_mean'],2)} до {number(changed['smoothed_mean'],2)}. В обычном топе "
-           f"он на первом месте, после сглаживания занимает {changed['rank']}-е.")
-    p.image(RESULTS / "figures/rating-vs-count.png", 236)
-    p.text("По горизонтали отложено число голосов в логарифмической шкале. При одном-двух голосах "
-           "оценки особенно сильно сдвигаются к среднему. У фильмов с сотнями голосов пары точек "
-           "почти совпадают.", size=9.3, color=MUTED)
-    p.heading("Выбор α")
-    p.text("Ошибка RMSE на валидации: " + " · ".join(f"α = {r['alpha']} → {number(r['rmse'])}" for r in validation)
-           + f". Выбран α = {alpha}.", bottom=0)
-    p.end()
+    r.start("Рейтинги по обучающей части", "Четыре способа выбрать лидера",
+            "Рейтинги в runs/main/results/rankings/. При равенстве выше фильм с меньшим movie_id.")
+    r.text(116, f"Сравнили два топ-10 по {count(train)} оценкам обучения. В рейтингах по популярности и "
+           f"по среднему баллу совпало {len(ranks[0] & ranks[1])} фильмов. "
+           "Популярность здесь измеряем числом голосов.", 16.5, until=199)
+    labels = ["Число оценок", "Средний балл", "Средний при n ≥ 20", "Сглаженный балл"]
+    r.table(202, ["Критерий", "Лидер", "Голосов", "Среднее", "Сглаженное"],
+            [[name, t[0]["title"], count(t[0]["n_ratings"]), num(t[0]["raw_mean"], 2),
+              num(t[0]["smoothed_mean"], 2)] for name, t in zip(labels, tops)],
+            [202, 217, 96, 114, 139], left=2, step=34)
+    few = sum(int(t["n_ratings"]) < 10 for t in raw[:10])
+    r.text(393, f"У {few} из 10 лидеров по среднему меньше десяти голосов. "
+           f"Порог в 20 голосов оставляет {len(threshold)} фильмов из {len(popular)}. "
+           "Сглаживание сохраняет весь каталог.", 16.5)
 
-    p = Page(canvas, "Прогноз и ошибки")
-    p.title("Что случилось на тесте")
-    p.text("В таблице показаны RMSE / MAE в баллах. RMSE сильнее штрафует крупные промахи. "
-           "MAE показывает среднюю абсолютную ошибку. Для обеих метрик меньший результат лучше.")
-    groups = ["Все","0","1–9","10+"]
-    methods = ["global_mean","movie_mean","smoothed_mean"]
-    rows = []
-    for g in groups:
-        count = int(scores[g,methods[0]]["n_events"])
-        cells = []
-        for m in methods:
-            s = scores[g,m]
-            cells.append(f"{number(s['rmse'])} / {number(s['mae'])}" if count else "нет наблюдений")
-        rows.append([g,integer(count),*cells])
-    p.table(["Прошлых голосов","Оценок","Общее среднее","Среднее фильма","Сглаженное среднее"],
-            rows,[.135,.13,.235,.245,.255],size=8.2,numeric=(1,))
-    p.callout(f"У {rare['films']} фильмов с 1–9 прошлыми голосами на тесте было {rare['events']} оценок. "
-              f"Разница RMSE «сглаженное минус обычное» составила {number(rare['delta'])} балла. "
-              f"По всем {integer(intervals['Все']['events'])} оценкам разница составила "
-              f"{number(intervals['Все']['delta'])} балла.")
-    p.heading("В каких случаях сглаживание помогло")
-    p.text("Из редкой группы взяты два события с наибольшим и наименьшим выигрышем в абсолютной ошибке. "
-           "Положительный выигрыш означает, что прогноз приблизился к оценке зрителя.")
-    ex = read("error_examples.csv")
-    p.table(["Фильм","Голосов до теста","Оценка зрителя","Обычный прогноз","Сглаженный прогноз","Выигрыш"],
-            [[r["title"],r["n_ratings"],number(r["rating"],1),number(r["movie_mean"],2),
-              number(r["smoothed_mean"],2),number(r["gain"],2)] for r in ex],
-            [.31,.13,.13,.145,.16,.125],size=8.3,numeric=(1,2,3,4,5))
-    p.heading("Насколько результат зависит от состава фильмов")
-    p.text(f"Для каждой группы построено {integer(cfg['analysis']['bootstrap_repeats'])} повторных выборок. "
-           "Фильмы выбирались с возвращением. Если фильм попадал в выборку, вместе с ним брались все его "
-           "тестовые голоса и прогнозы обоих методов.")
-    p.text(f"У редких фильмов 95%-й интервал разницы RMSE идёт от {number(rare['low'])} до "
-           f"{number(rare['high'])}. Интервал включает ноль. На этом тесте метод дал выигрыш, "
-           "но при другом составе фильмов его знак может измениться. Интервал условен на рассчитанные "
-           "прогнозы и не учитывает отдельно общих зрителей у разных фильмов.", bottom=0)
-    p.end()
+    r.start("Популярность и жанры", "Почему у детективов среднее выше?",
+            "genres.csv и rankings/raw_mean.csv. Оба средних рассчитаны на обучении.")
+    genre_rows = []
+    for g in read("genres.csv"):
+        values = [float(t["raw_mean"]) for t in raw if t["genre"] == g["genre"]]
+        genre_rows.append([g["genre"], g["n_movies"], len(values), count(g["n_events"]),
+                           num(g["mean_rating"], 2), num(mean(values), 2)])
+    r.text(112, "В первом расчёте у каждой оценки одинаковый вес. Во втором берём одно "
+           "среднее от каждого фильма с оценками. Тогда популярные фильмы "
+           "меньше влияют на результат.", 16.3, until=192)
+    r.table(198, ["Жанр", "В каталоге", "С оценками", "Голосов", "По голосам", "По фильмам"],
+            genre_rows, [160, 115, 129, 100, 133, 131], selected=0, step=30.5, size=14.5)
+    detective = [x for x in popular if x["genre"] == "Детектив"]
+    share = sum(int(t["n_ratings"]) for t in detective if t["movie_id"] in {"62", "76", "136"}) / sum(int(t["n_ratings"]) for t in detective)
+    r.text(399, f"Детективы № 62, 76 и 136 собрали {share:.0%} голосов жанра. "
+           "У всех трёх средний балл выше четырёх. Жанр в формулу оценки не входит, "
+           "поэтому по этой таблице нельзя судить о вкусах зрителей.", 16)
 
-    p = Page(canvas, "Устойчивость и воспроизведение")
-    p.title("Повторяется ли результат?")
-    stability = read("period_stability.csv")
-    rare_windows = [r for r in stability if r["group"]=="1–9" and r["method"]=="smoothed_mean"]
-    plain = {r["start"]:r for r in stability if r["group"]=="1–9" and r["method"]=="movie_mean"}
-    p.text("Проверка повторялась на трёх ранних отрезках. Для каждого окна коэффициент α выбирался "
-           "по последней пятой части предшествующих дат. В таблице приведена RMSE для фильмов с 1–9 голосами.")
-    p.table(["Начало окна","Конец окна","α","Оценок","Обычный","Сглаженный"],
-            [[r["start"],r["end"],r["alpha"],r["n_events"],number(plain[r["start"]]["rmse"]),
-              number(r["rmse"])] for r in rare_windows],[.205,.205,.08,.14,.175,.195],
-            size=9.1,numeric=(2,3,4,5))
-    overlaps = read("top_overlap.csv")
-    p.heading("Состав десятки")
-    p.text("В трёх парах повторных генераций состав фильмов и скрытые параметры сохранялись. "
-           "Для обычного среднего в топ-10 совпали " + ", ".join(r["raw_overlap"] for r in overlaps)
-           + " фильмов из десяти. Для сглаженного среднего совпали "
-           + ", ".join(r["smoothed_overlap"] for r in overlaps) + ".")
-    p.heading("Где повторить расчёт")
-    p.text(f"Из папки проекта выполните python run.py --profile main. Seed основного набора — "
-           f"{profile['seed']}. Точные прогнозы, метрики и срезы лежат в runs/main/results/. "
-           "Полный порядок запуска приведён в README.md.", size=9.6)
-    p.heading("Источники метода")
-    imdb = "https://help.imdb.com/article/imdb/track-movies-tv/faq-for-imdb-votes/G67Y87TFYYP6TWAV"
-    otexts = "https://otexts.com/fpp3/tscv.html"
-    p.text(f'<a href="{imdb}" color="{GREEN}"><u>IMDb · Ratings FAQ</u></a> — взвешивание оценок в рейтингах фильмов.<br/>'
-           f'<a href="{otexts}" color="{GREEN}"><u>R. Hyndman, G. Athanasopoulos · Forecasting: Principles and Practice, §5.10</u></a> '
-           '— проверка прогнозов со сдвигающейся временной границей.', size=9.1, bottom=12)
-    p.end()
+    r.start("Сравнение прогнозов", "Как выбрать силу сглаживания",
+            "analysis.py, validation_metrics.csv. У всех кандидатов одна и та же история и валидация.")
+    r.text(110, "Пусть S — сумма оценок фильма, n — их число, μ — общее среднее. "
+           "Сравним μ, среднее фильма S / n и сглаженный прогноз. Если n = 0, "
+           "во всех трёх случаях берём μ.", 16, until=185)
+    r.label(M, 219, "Сглаженный прогноз  =", 17)
+    r.fraction(355, 212, 136, "S + α × μ", "n + α")
+    r.label(466, 219, "Пример", 15, GRAY)
+    r.fraction(641, 212, 138, "8 + 2 × 3", "2 + 2")
+    r.label(730, 219, "= 3,5", 21, RED)
+    r.table(264, ["Коэффициент α", "Оценок на валидации", "RMSE", "MAE"],
+            [[x["alpha"], count(x["n_events"]), num(x["rmse"]), num(x["mae"])] for x in val_rows],
+            [192, 230, 173, 173], step=31, selected=next(i for i, x in enumerate(val_rows)
+                                                      if x["selected"] == "True"))
+    r.text(410, f"Минимум RMSE получен при α = {alpha}. Если разница с минимумом не больше "
+           "0,001, выбираем больший α. Здесь остальные варианты за пределами допуска.", 16)
 
-    p = Page(canvas, "Команда")
-    p.heading("Участники и фактический вклад")
-    p.table(["Имя участника","Что сделал(а) и где посмотреть результат"],
-            team_rows(ROOT / "TEAM.md"),[.37,.63],row_height=26)
-    p.end()
-    canvas.save()
+    r.start("Изменения в рейтинге", "Что меняют пять условных голосов",
+            "rankings/raw_mean.csv, rankings/smoothed.csv и top_overlap.csv. Состав десяток сравниваем попарно.")
+    r.text(111, f"Среднее по обучению μ ≈ {num(mu, 3)}. Для «Соли на карте» получаем "
+           f"(5 + {alpha} × {num(mu, 3)}) / (1 + {alpha}) ≈ {num(top['smoothed_mean'], 2)}. "
+           "Чем больше голосов у фильма, тем меньше вес этой поправки.", 16.3, until=190)
+    r.table(195, ["Фильм", "Голосов", "Балл до", "После", "Место до", "После"],
+            [[s["title"], s["n_ratings"], num(s["raw_mean"], 2), num(s["smoothed_mean"], 2),
+              lookup[1][s["movie_id"]]["rank"], lookup[3][s["movie_id"]]["rank"]]
+             for s in (top, stable)], [228, 111, 108, 100, 119, 102], step=32)
+    r.label(M, 329, "Сколько фильмов совпало в двух топ-10", 16.5, bold=True)
+    r.label(M, 359, "Обычное среднее", 13, GRAY)
+    r.label(M, 389, "Со сглаживанием", 13, RED)
+    for i, row in enumerate(read("top_overlap.csv")):
+        x = M + 175 + 202 * i
+        for line, name, color in [(0, "raw_overlap", GRAY), (1, "smoothed_overlap", RED)]:
+            v = int(row[name])
+            y = 354 + 30 * line
+            r.line(x, y, x + 141, "#E4E6E9", 10)
+            r.line(x, y, x + v * 14.1, color, 10)
+            r.label(x + 150, y + 5, v, 14, color, True)
+        r.label(x, 414, f"Пара {i + 1}", 12.5, GRAY)
+    r.text(434, "В каждой паре заново выбраны сочетания зрителей и фильмов и получены новые оценки. "
+           "Каталог, скрытые параметры и α остались прежними.", 14.8)
+
+    r.start("Прогноз следующих оценок", "Общая RMSE снизилась на 0,001",
+            "test_metrics.csv. В ячейках указаны RMSE / MAE в баллах. Меньшее значение лучше.")
+    r.text(113, f"После выбора α пересчитали средние по {count(history)} оценкам обучения и "
+           f"валидации. На тесте средние не обновляли. Все три метода сравнили "
+           f"по одним и тем же {count(test)} оценкам.", 16.5, until=196)
+
+    def errors(group, method):
+        row = scores[group, method]
+        if row["status"] != "ok":
+            return row["status"]
+        return num(row["rmse"]) + " / " + num(row["mae"])
+
+    r.table(200, ["Голосов до теста", "Тест", "Общее среднее", "Среднее фильма", "Сглаженное"],
+            [[g, count(intervals[g]["events"]), *[errors(g, m) for m in methods]] for g in groups],
+            [150, 78, 180, 180, 180], size=14.1, step=33, selected=2)
+    r.text(384, "RMSE сильнее штрафует крупные промахи. MAE показывает, на сколько баллов "
+           "в среднем ошибается прогноз по модулю. В группе 10+ сглаживание слегка "
+           "увеличило обе ошибки.", 16.2)
+
+    r.start("Разбор ошибок", "Когда поправка помогает и когда мешает",
+            "error_examples.csv, test_predictions.csv. Выигрыш равен уменьшению абсолютной ошибки.", 24)
+    preds = [x for x in read("test_predictions.csv") if x["group"] == "1–9"]
+    better = sum(abs(float(x["movie_mean"]) - float(x["rating"])) >
+                 abs(float(x["smoothed_mean"]) - float(x["rating"])) for x in preds)
+    r.text(114, f"У {rare['films']} фильмов до теста было от 1 до 9 голосов. "
+           f"В {better} случаях из {len(preds)} сглаженный прогноз оказался ближе к оценке зрителя. "
+           "В таблице приведены два крайних случая.", 16.5, until=194)
+    examples = read("error_examples.csv")
+    r.table(205, ["Фильм", "Голосов", "Факт", "Среднее", "Сглаженное", "Выигрыш"],
+            [[x["title"], x["n_ratings"], num(x["rating"], 1), num(x["movie_mean"], 2),
+              num(x["smoothed_mean"], 2), num(x["gain"], 2)] for x in examples],
+            [224, 96, 80, 107, 141, 120], step=36, size=15.5)
+    r.text(339, "«Соль на карте» получила ещё одну пятёрку на валидации. "
+           "Поэтому к началу теста у неё два голоса. Следующий зритель поставил 3, "
+           "и прогноз 3,73 оказался ближе, чем 5.", 16.2, until=413)
+    r.text(422, "У «Ключа от почтамта» следующий балл оказался ниже среднего фильма. "
+           "Поправка вверх только увеличила ошибку.", 16.2)
+
+    r.start("Устойчивость и выводы", "Что можно сказать о редких фильмах",
+            "period_stability.csv, paired_intervals.csv. Все три дополнительных периода заканчиваются до теста.")
+    r.text(111, "Проверили ещё три периода до теста. Для каждого заново выбрали α на более "
+           "ранних датах. В таблице приведены только фильмы с 1–9 голосами к началу периода.",
+           16, until=189)
+    windows = {}
+    for x in read("period_stability.csv"):
+        if x["group"] == "1–9":
+            key = (x["start"], x["end"], x["alpha"], x["n_events"])
+            windows.setdefault(key, {})[x["method"]] = num(x["rmse"])
+    r.table(191, ["Период", "α", "Оценок", "RMSE среднего", "RMSE сглаживания"],
+            [[date(a) + " – " + date(b), k, n, v["movie_mean"], v["smoothed_mean"]]
+             for (a, b, k, n), v in windows.items()], [238, 50, 93, 177, 210], size=14.7, step=30)
+    r.label(M, 345, f"Δ RMSE = {num(rare['delta'])} на тесте. 95%-й интервал от "
+            f"{num(rare['low'])} до +{num(rare['high'])}.", 17.5, RED, True)
+    r.text(367, f"Из RMSE сглаживания вычли RMSE среднего фильма. По {count(cfg['analysis']['bootstrap_repeats'])} выборкам "
+           "фильмов с возвращением получили интервал, включающий ноль. Среднее фильма точнее общего, "
+           "а выигрыш от сглаживания у редких фильмов зависит от состава выборки. "
+           "Оба вывода относятся к нашей модели.", 15.5)
+
+    r.start("Приложение", "Вклад участников и повторный запуск",
+            "Полные результаты в runs/main/report.md. Код, зависимости и команды описаны в README.md.")
+    for i, (name, role) in enumerate(team()):
+        y = 115 + i * 70
+        r.label(M, y + 15, name, 15, RED, True)
+        r.text(y + 22, role, 13.2, until=y + 67)
+    r.line(M, 399, W - M)
+    r.label(M, 425, "Короткая проверка", 14, GRAY)
+    r.label(M + 200, 425, "python run.py --profile quick", 14, bold=True)
+    r.label(M, 451, "Основной расчёт", 14, GRAY)
+    r.label(M + 200, 451, "python run.py --profile main", 14, bold=True)
+    r.label(M, 476, f"Python 3.11     CPU     seed = {profile['seed']}     "
+            f"Проверок основного запуска — {len(read('checks.csv'))}", 13, GRAY)
+    r.c.save()
 
 
 if __name__ == "__main__":

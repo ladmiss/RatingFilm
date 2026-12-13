@@ -15,6 +15,6 @@ test_split_with_only_one_timestamp_is_rejected (test_evaluation.EvaluationTests.
 test_test_answers_do_not_change_forecasts (test_evaluation.EvaluationTests.test_test_answers_do_not_change_forecasts) ... ok
 
 ----------------------------------------------------------------------
-Ran 15 tests in 0.274s
+Ran 15 tests in 0.703s
 
 OK

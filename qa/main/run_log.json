@@ -1,7 +1,7 @@
 {
-  "started_at": "2026-12-07T19:03:25.044630+00:00",
-  "finished_at": "2026-12-07T19:03:25.917061+00:00",
-  "seconds": 0.8724716999568045,
+  "started_at": "2026-12-13T14:13:32.788289+00:00",
+  "finished_at": "2026-12-13T14:13:33.736562+00:00",
+  "seconds": 0.9491493999958038,
   "status": "passed",
   "profile": "main",
   "source": "runs\\main",
@@ -66,9 +66,7 @@
     "evaluation.py",
     "--profile",
     "main",
-    "--run-dir",
-    "runs/main",
     "--output",
-    "../../student-checks/qa-final"
+    "qa/main"
   ]
 }

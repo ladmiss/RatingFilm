@@ -198,7 +198,7 @@ def run(profile_name, folder, output):
         "seconds": perf_counter() - started,
         "status": "passed",
         "profile": profile_name,
-        "source": str(folder),
+        "source": str(folder.relative_to(ROOT) if folder.is_relative_to(ROOT) else folder),
         "selected_alpha": result["alpha"],
         "alphas": settings["alphas"],
         "tolerance": settings["alpha_tolerance"],

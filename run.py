@@ -20,7 +20,7 @@ from analysis import (
 )
 from generate import START_DATE, generate, generator_profile, make_ratings, write_csv, write_dataset
 from reporting import charts, write_report
-from research import error_examples, paired_intervals, write_html
+from research import error_examples, paired_intervals
 
 ROOT = Path(__file__).resolve().parent
 
@@ -209,8 +209,6 @@ def run(config, profile_name, output, until="test"):
     write_report(output / "report.md", profile_name, profile, parts, alpha, validation_scores,
                  scores, tops, genre_stats, period_scores, overlaps, checks.rows, intervals, test_predictions,
                  generator)
-    write_html(output, profile, alpha, train_history, tops, scores, intervals, examples,
-               settings["bootstrap_repeats"], validation_scores, split_rows)
     print(f"{profile_name}: alpha={alpha}, train={len(train)}, validation={len(validation)}, "
           f"test={len(test)}, checks={len(checks.rows)}, seconds={perf_counter() - start:.2f}")
 
